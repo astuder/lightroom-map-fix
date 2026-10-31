@@ -34,7 +34,7 @@
 
 	var document = window.document;
 
-	var SHIM_VERSION = "1.0.1";
+	var SHIM_VERSION = "1.0.2";
 	// Released versions of this file, for api_version = "v1.2.3" in Lightroom's config.lua
 	var RELEASE_URL = "https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@{version}/shim/mapfix-shim.js";
 
@@ -103,10 +103,22 @@
 			".lrshim-dark { -webkit-filter: invert(1) hue-rotate(180deg) grayscale(0.7) brightness(0.85) contrast(0.9); " +
 			"filter: invert(1) hue-rotate(180deg) grayscale(0.7) brightness(0.85) contrast(0.9); }\n" +
 			".lrshim-inner .leaflet-control-attribution { font-size: 10px; }\n" +
+			".lrshim-notice { position: absolute; top: 12px; left: 50%; -webkit-transform: translateX(-50%); " +
+			"transform: translateX(-50%); z-index: 1000; max-width: 80%; box-sizing: border-box; padding: 6px 10px; " +
+			"background: rgba(255,255,255,0.92); color: #222; font: 12px/1.4 sans-serif; border-radius: 4px; " +
+			"box-shadow: 0 1px 4px rgba(0,0,0,0.35); pointer-events: none; text-align: center; }\n" +
 			// small maps (Lightroom's navigator): one short line
 			".lrshim-compact .leaflet-control-attribution { font-size: 8px; line-height: 1.3; padding: 0 3px; " +
 			"white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; box-sizing: border-box; }\n",
 		compactWidth: 400,      // maps narrower than this get the short attribution
+		// Shown on the map when a map style's tiles keep failing to load (failed tiles are not
+		// JavaScript errors, so Lightroom doesn't notice). {host} is the tile server.
+		tileErrorNotice: {
+			enabled: true,
+			failures: 4,        // consecutive failed tiles of one layer before the notice appears
+			text: "Map tiles could not be loaded from {host}. Check the network connection and the " +
+				"computer's date and time, or try another map style."
+		},
 		// Geocoder: OpenStreetMap's Nominatim (https://operations.osmfoundation.org/policies/nominatim/)
 		geocoder: {
 			url: "https://nominatim.openstreetmap.org/",
@@ -790,6 +802,8 @@
 		hidden(this, "lmap_", lmap);
 		hidden(this, "layers_", null);
 		hidden(this, "compact_", compact);
+		hidden(this, "tileStats_", []);
+		hidden(this, "notice_", null);
 		hidden(this, "tilt_", typeof options.tilt === "number" ? options.tilt : 0);
 		hidden(this, "heading_", 0);
 		hidden(this, "lastZoom_", null);
@@ -934,6 +948,8 @@
 			}
 			var tiles = config.mapTypes[tilesId];
 			var group = L.layerGroup();
+			this.tileStats_ = [];          // the previous map style's layers are going away
+			this.updateTileNotice_();
 			for (var i = 0; i < tiles.layers.length; i++) {
 				var t = tiles.layers[i];
 				var options = {
@@ -944,7 +960,9 @@
 					crossOrigin: false
 				};
 				if (t.className) options.className = t.className;
-				group.addLayer(L.tileLayer(t.url, options));
+				var layer = L.tileLayer(t.url, options);
+				this.watchTiles_(layer);
+				group.addLayer(layer);
 			}
 			if (this.layers_) lmap.removeLayer(this.layers_);
 			this.layers_ = group;
@@ -952,6 +970,49 @@
 			var maxZoom = (mapType && mapType.maxZoom) || tiles.maxZoom || 19;
 			lmap.setMaxZoom(maxZoom);
 			if (lmap.getZoom() > maxZoom) lmap.setZoom(maxZoom, { animate: false });
+		},
+
+		// --- tile loading problems ---------------------------------------------------------
+		// A tile that fails to load is only a missing image to Leaflet: no JavaScript error, so
+		// Lightroom shows an empty map without any hint. Count consecutive failures per layer and
+		// show a notice naming the tile server; it disappears as soon as tiles load again.
+		watchTiles_: function (layer) {
+			var self = this;
+			var stats = { failures: 0, host: "" };
+			this.tileStats_.push(stats);
+			layer.on("tileload", function () {
+				if (stats.failures === 0) return;
+				stats.failures = 0;
+				self.updateTileNotice_();
+			});
+			layer.on("tileerror", function (e) {
+				stats.failures++;
+				var match = /^[a-z]+:\/\/([^\/?#]+)/i.exec((e && e.tile && e.tile.src) || "");
+				if (match) stats.host = match[1];
+				self.updateTileNotice_();
+			});
+		},
+		updateTileNotice_: function () {
+			var settings = config.tileErrorNotice;
+			if (!settings || !settings.enabled || this.compact_) return;
+			var failing = null;
+			for (var i = 0; i < this.tileStats_.length; i++) {
+				if (this.tileStats_[i].failures >= settings.failures) {
+					failing = this.tileStats_[i];
+					break;
+				}
+			}
+			if (!failing) {
+				if (this.notice_) this.notice_.style.display = "none";
+				return;
+			}
+			if (!this.notice_) {
+				this.notice_ = document.createElement("div");
+				this.notice_.className = "lrshim-notice";
+				this.inner_.appendChild(this.notice_);
+			}
+			this.notice_.textContent = settings.text.replace("{host}", failing.host || "the tile server");
+			this.notice_.style.display = "block";
 		},
 
 		// --- other state -------------------------------------------------------------------
