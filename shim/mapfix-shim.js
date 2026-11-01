@@ -34,7 +34,7 @@
 
 	var document = window.document;
 
-	var SHIM_VERSION = "1.0.2";
+	var SHIM_VERSION = "1.0.3";
 	// Released versions of this file, for api_version = "v1.2.3" in Lightroom's config.lua
 	var RELEASE_URL = "https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@{version}/shim/mapfix-shim.js";
 
@@ -117,7 +117,10 @@
 			enabled: true,
 			failures: 4,        // consecutive failed tiles of one layer before the notice appears
 			text: "Map tiles could not be loaded from {host}. Check the network connection and the " +
-				"computer's date and time, or try another map style."
+				"computer's date and time, or try another map style.",
+			stallTimeout: 20000, // tiles requested but neither loaded nor failed for this long
+			noResponseText: "The map tile server {host} is not responding. Check the network connection, " +
+				"or try another map style."
 		},
 		// Geocoder: OpenStreetMap's Nominatim (https://operations.osmfoundation.org/policies/nominatim/)
 		geocoder: {
@@ -195,6 +198,7 @@
 	}
 
 	var maps = {};
+	var shimMaps = [];   // Map instances on this page, for diagnostics
 
 	// =========================================================================================
 	// Step 1: value types
@@ -804,6 +808,7 @@
 		hidden(this, "compact_", compact);
 		hidden(this, "tileStats_", []);
 		hidden(this, "notice_", null);
+		shimMaps.push(this);
 		hidden(this, "tilt_", typeof options.tilt === "number" ? options.tilt : 0);
 		hidden(this, "heading_", 0);
 		hidden(this, "lastZoom_", null);
@@ -978,31 +983,67 @@
 		// show a notice naming the tile server; it disappears as soon as tiles load again.
 		watchTiles_: function (layer) {
 			var self = this;
-			var stats = { failures: 0, host: "" };
+			var settings = config.tileErrorNotice || {};
+			var stats = { host: "", started: 0, loaded: 0, failed: 0, consecutive: 0, stalled: false,
+				lastActivity: 0, timer: null };
 			this.tileStats_.push(stats);
+			function hostOf(e) {
+				var match = /^[a-z]+:\/\/([^\/?#]+)/i.exec((e && e.tile && e.tile.src) || "");
+				if (match) stats.host = match[1];
+			}
+			function pending() {
+				return stats.started - stats.loaded - stats.failed;
+			}
+			// A tile request that never answers produces no error, so also watch for silence.
+			function checkStalled() {
+				stats.timer = null;
+				if (pending() <= 0 || self.tileStats_.indexOf(stats) < 0) return;
+				var idle = new Date().getTime() - stats.lastActivity;
+				if (idle >= settings.stallTimeout) {
+					stats.stalled = true;
+					self.updateTileNotice_();
+				} else {
+					stats.timer = window.setTimeout(checkStalled, settings.stallTimeout - idle);
+				}
+			}
+			layer.on("tileloadstart", function (e) {
+				stats.started++;
+				hostOf(e);
+				if (!stats.lastActivity) stats.lastActivity = new Date().getTime();
+				if (!stats.timer && settings.stallTimeout) stats.timer = window.setTimeout(checkStalled, settings.stallTimeout);
+			});
 			layer.on("tileload", function () {
-				if (stats.failures === 0) return;
-				stats.failures = 0;
+				stats.loaded++;
+				stats.lastActivity = new Date().getTime();
+				if (stats.consecutive === 0 && !stats.stalled) return;
+				stats.consecutive = 0;
+				stats.stalled = false;
 				self.updateTileNotice_();
 			});
 			layer.on("tileerror", function (e) {
-				stats.failures++;
-				var match = /^[a-z]+:\/\/([^\/?#]+)/i.exec((e && e.tile && e.tile.src) || "");
-				if (match) stats.host = match[1];
+				stats.failed++;
+				stats.consecutive++;
+				stats.stalled = false;
+				stats.lastActivity = new Date().getTime();
+				hostOf(e);
 				self.updateTileNotice_();
+			});
+			layer.on("tileabort", function () {
+				// Leaflet cancelled the request (e.g. the map moved on); not a problem
+				stats.started--;
 			});
 		},
 		updateTileNotice_: function () {
 			var settings = config.tileErrorNotice;
 			if (!settings || !settings.enabled || this.compact_) return;
-			var failing = null;
+			var failing = null, stalled = null;
 			for (var i = 0; i < this.tileStats_.length; i++) {
-				if (this.tileStats_[i].failures >= settings.failures) {
-					failing = this.tileStats_[i];
-					break;
-				}
+				var st = this.tileStats_[i];
+				if (!failing && st.consecutive >= settings.failures) failing = st;
+				if (!stalled && st.stalled) stalled = st;
 			}
-			if (!failing) {
+			var text = failing ? settings.text : (stalled ? settings.noResponseText : null);
+			if (!text) {
 				if (this.notice_) this.notice_.style.display = "none";
 				return;
 			}
@@ -1011,8 +1052,19 @@
 				this.notice_.className = "lrshim-notice";
 				this.inner_.appendChild(this.notice_);
 			}
-			this.notice_.textContent = settings.text.replace("{host}", failing.host || "the tile server");
+			this.notice_.textContent = text.replace("{host}", (failing || stalled).host || "the tile server");
 			this.notice_.style.display = "block";
+		},
+		// e.g. "server.arcgisonline.com 0 loaded, 12 failed, 0 waiting"
+		tileSummary_: function () {
+			var parts = [];
+			for (var i = 0; i < this.tileStats_.length; i++) {
+				var st = this.tileStats_[i];
+				if (!st.started && !st.host) continue;
+				parts.push((st.host || "?") + " " + st.loaded + " loaded, " + st.failed + " failed, " +
+					Math.max(0, st.started - st.loaded - st.failed) + " waiting");
+			}
+			return parts.join(", ");
 		},
 
 		// --- other state -------------------------------------------------------------------
@@ -1857,6 +1909,7 @@
 		}
 		geocodeBusy = true;
 		geocodeLast = new Date().getTime();
+		var host = (/^[a-z]+:\/\/([^\/?#]+)/i.exec(job.url) || [ "", job.url ])[1];
 		var xhr = new window.XMLHttpRequest();
 		var finished = false;
 		function done(results, status) {
@@ -1874,12 +1927,12 @@
 		xhr.onload = function () {
 			if (xhr.status === 429) return done([], GeocoderStatus.OVER_QUERY_LIMIT);
 			if (xhr.status === 403) return done([], GeocoderStatus.REQUEST_DENIED);
-			if (xhr.status < 200 || xhr.status >= 300) return done([], GeocoderStatus.ERROR);
+			if (xhr.status < 200 || xhr.status >= 300) return done([], errorStatus("HTTP " + xhr.status + " from " + host));
 			var data;
 			try {
 				data = JSON.parse(xhr.responseText);
 			} catch (e) {
-				return done([], GeocoderStatus.ERROR);
+				return done([], errorStatus("unreadable response from " + host));
 			}
 			if (data && !(data instanceof Array)) data = data.error ? [] : [ data ];   // reverse returns one object
 			var results = [];
@@ -1889,9 +1942,29 @@
 			}
 			done(results, results.length ? GeocoderStatus.OK : GeocoderStatus.ZERO_RESULTS);
 		};
-		xhr.onerror = function () { done([], GeocoderStatus.ERROR); };
-		xhr.ontimeout = function () { done([], GeocoderStatus.ERROR); };
+		xhr.onerror = function () {
+			done([], errorStatus("no response from " + host + " (connection, certificate or blocked request)"));
+		};
+		xhr.ontimeout = function () { done([], errorStatus("no response from " + host + " within 15 s")); };
 		xhr.send();
+	}
+
+	/*
+	 * Lightroom treats any geocoding status it doesn't know like "ERROR" (the map goes offline
+	 * until its next online check) and writes the status text to LocationViewController.log:
+	 * "Map is going offline, because of [reverse] geocoding response status <status>".
+	 * That's the only way to get diagnostics from the shim into Lightroom's logs, so errors
+	 * carry the shim version, the reason and, on the map page, the state of the tile servers.
+	 */
+	function errorStatus(reason) {
+		var parts = [ "mapfix-shim " + SHIM_VERSION + ": " + reason ];
+		var chrome = /Chrome\/[\d.]+/.exec((window.navigator && window.navigator.userAgent) || "");
+		if (chrome) parts.push(chrome[0]);
+		for (var i = 0; i < shimMaps.length; i++) {
+			var summary = shimMaps[i].tileSummary_();
+			if (summary) parts.push("tiles: " + summary);
+		}
+		return "ERROR (" + parts.join("; ") + ")";
 	}
 
 	function deliverGeocode(job, results, status) {
