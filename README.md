@@ -1,4 +1,4 @@
-> **UPDATE NOVEMBER 1 2026: There is an experimental fix that seems to work in Windows [here](https://github.com/astuder/lightroom-map-fix/issues/41#issuecomment-6422953331). Not confirmed to work on MacOS yet ([issue #44](https://github.com/astuder/lightroom-map-fix/issues/44))**
+> **UPDATE NOVEMBER 2 2026: There is a new fix that seems to work on Windows and Mac [here](https://github.com/astuder/lightroom-map-fix/issues/41#issuecomment-6422953331). Please report any successes or failures.** 
 > 
 > **AS OF NOVEMBER 21 2023, THE MAP FIX AS DOCUMENTED BELOW DOESN'T WORK ANY LONGER**
 >
