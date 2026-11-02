@@ -34,7 +34,7 @@
 
 	var document = window.document;
 
-	var SHIM_VERSION = "1.0.3";
+	var SHIM_VERSION = "1.0.4";
 	// Released versions of this file, for api_version = "v1.2.3" in Lightroom's config.lua
 	var RELEASE_URL = "https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@{version}/shim/mapfix-shim.js";
 
@@ -129,6 +129,14 @@
 			minInterval: 1100,       // usage policy: at most 1 request per second
 			limit: 5
 		},
+		// Lightroom's resource proxy ("http://app-storage:51000/cache://<url>"), which fetches with
+		// the operating system's networking. Lightroom 6 on Mac embeds Chromium 29, which can't
+		// connect to servers that require TLS 1.2 (all tile servers and Nominatim), so there tiles
+		// and geocoding go through the proxy.
+		proxy: {
+			mode: "auto",       // "auto": only in browsers older than Chromium 30; "always"; "never"
+			prefix: ""          // found automatically on Lightroom's pages
+		},
 		attributionPrefix: "Leaflet",
 		maxLatitude: 85.0511287798
 	};
@@ -148,6 +156,59 @@
 	}
 
 	var config = merge(merge({}, DEFAULT_CONFIG), window.LR_MAP_SHIM_CONFIG || {});
+
+	// -----------------------------------------------------------------------------------------
+	// Lightroom's resource proxy
+	// -----------------------------------------------------------------------------------------
+
+	function chromeVersion() {
+		var match = /Chrome\/(\d+)/.exec((window.navigator && window.navigator.userAgent) || "");
+		return match ? parseInt(match[1], 10) : 0;
+	}
+
+	function findProxyPrefix() {
+		if (config.proxy.prefix) return config.proxy.prefix;
+		// map page: Lightroom's resource base, also used for the proxy ("<baseURL>/cache://")
+		if (typeof window.baseURL === "string" && /^https?:\/\//.test(window.baseURL)) {
+			return window.baseURL.replace(/\/$/, "") + "/cache://";
+		}
+		// loaded through the proxy ourselves
+		var i = SELF_SRC.indexOf("/cache://");
+		if (i >= 0) return SELF_SRC.substr(0, i + 9);
+		// reverse geocoding page, which Lightroom serves from its resource server
+		var loc = window.location;
+		if (loc && /^app-storage(:\d+)?$/.test(loc.host)) return loc.protocol + "//" + loc.host + "/cache://";
+		return "";
+	}
+
+	var PROXY = "";
+	(function () {
+		var mode = config.proxy && config.proxy.mode;
+		var old = chromeVersion() > 0 && chromeVersion() < 30;
+		if (mode === "always" || (mode === "auto" && old)) {
+			PROXY = document ? findProxyPrefix() : "";
+			if (!PROXY && document) warn("this browser needs Lightroom's proxy, but no proxy was found");
+		}
+	})();
+
+	// Escaped like Lightroom escapes the URLs it sends through the proxy ("https%3A//host/path%3Fquery");
+	// "%" is escaped first, so that already encoded query values survive the proxy's decoding.
+	function proxied(url, prefix) {
+		prefix = prefix || PROXY;
+		if (!prefix) return url;
+		return prefix + url.replace(/%/g, "%25").replace(":", "%3A").replace(/\?/g, "%3F").replace(/#/g, "%23");
+	}
+
+	// the original URL of a (possibly proxied) URL
+	function unproxied(url) {
+		var i = (url || "").indexOf("/cache://");
+		if (i < 0) return url || "";
+		try {
+			return decodeURIComponent(url.substr(i + 9));
+		} catch (e) {
+			return url.substr(i + 9).replace(/%3A/i, ":");
+		}
+	}
 
 	// -----------------------------------------------------------------------------------------
 	// Helpers
@@ -709,6 +770,18 @@
 		(document.head || document.getElementsByTagName("head")[0]).appendChild(style);
 	}
 
+	var ProxiedTileLayer = null;
+	function proxiedTileLayerClass() {
+		if (!ProxiedTileLayer) {
+			ProxiedTileLayer = window.L.TileLayer.extend({
+				getTileUrl: function (coords) {
+					return proxied(window.L.TileLayer.prototype.getTileUrl.call(this, coords));
+				}
+			});
+		}
+		return ProxiedTileLayer;
+	}
+
 	function toL(latLng) {
 		return window.L.latLng(latLng.lat(), latLng.lng());
 	}
@@ -965,7 +1038,7 @@
 					crossOrigin: false
 				};
 				if (t.className) options.className = t.className;
-				var layer = L.tileLayer(t.url, options);
+				var layer = PROXY ? new (proxiedTileLayerClass())(t.url, options) : L.tileLayer(t.url, options);
 				this.watchTiles_(layer);
 				group.addLayer(layer);
 			}
@@ -988,7 +1061,7 @@
 				lastActivity: 0, timer: null };
 			this.tileStats_.push(stats);
 			function hostOf(e) {
-				var match = /^[a-z]+:\/\/([^\/?#]+)/i.exec((e && e.tile && e.tile.src) || "");
+				var match = /^[a-z]+:\/\/([^\/?#]+)/i.exec(unproxied(e && e.tile && e.tile.src));
 				if (match) stats.host = match[1];
 			}
 			function pending() {
@@ -1293,10 +1366,13 @@
 
 	var Animation = { BOUNCE: 1, DROP: 2 };
 
-	config.css += "@keyframes lrshim-bounce { 0%, 100% { top: 0; } 50% { top: -14px; } }\n" +
+	// prefixed versions for Chromium 29 (Lightroom on Mac)
+	config.css += "@-webkit-keyframes lrshim-bounce { 0%, 100% { top: 0; } 50% { top: -14px; } }\n" +
+		"@keyframes lrshim-bounce { 0%, 100% { top: 0; } 50% { top: -14px; } }\n" +
+		"@-webkit-keyframes lrshim-drop { 0% { top: -200px; } 100% { top: 0; } }\n" +
 		"@keyframes lrshim-drop { 0% { top: -200px; } 100% { top: 0; } }\n" +
-		".lrshim-bounce { animation: lrshim-bounce 0.7s ease-in-out infinite; }\n" +
-		".lrshim-drop { animation: lrshim-drop 0.4s ease-in 1; }\n";
+		".lrshim-bounce { -webkit-animation: lrshim-bounce 0.7s ease-in-out infinite; animation: lrshim-bounce 0.7s ease-in-out infinite; }\n" +
+		".lrshim-drop { -webkit-animation: lrshim-drop 0.4s ease-in 1; animation: lrshim-drop 0.4s ease-in 1; }\n";
 
 	// MarkerImage / Icon / URL string -> Leaflet icon (cached on the icon object)
 	function leafletIcon(icon, shadow) {
@@ -1893,6 +1969,7 @@
 	var geocodeBusy = false;
 	var geocodeLast = 0;
 	var geocodeCache = {};
+	var geocodeJsonpCount = 0;
 
 	function runGeocodeQueue() {
 		if (geocodeBusy || !geocodeQueue.length) return;
@@ -1910,7 +1987,6 @@
 		geocodeBusy = true;
 		geocodeLast = new Date().getTime();
 		var host = (/^[a-z]+:\/\/([^\/?#]+)/i.exec(job.url) || [ "", job.url ])[1];
-		var xhr = new window.XMLHttpRequest();
 		var finished = false;
 		function done(results, status) {
 			if (finished) return;
@@ -1922,6 +1998,46 @@
 			deliverGeocode(job, results, status);
 			runGeocodeQueue();
 		}
+		function finishWithData(data) {
+			var isArray = Object.prototype.toString.call(data) === "[object Array]";
+			if (data && !isArray) data = data.error ? [] : [ data ];   // reverse returns one object
+			if (!data) data = [];
+			var results = [];
+			for (var i = 0; i < data.length; i++) {
+				var r = nominatimToGoogle(data[i]);
+				if (r) results.push(r);
+			}
+			done(results, results.length ? GeocoderStatus.OK : GeocoderStatus.ZERO_RESULTS);
+		}
+
+		if (PROXY) {
+			// Through Lightroom's proxy as JSONP: the proxy's responses can't be read with
+			// XMLHttpRequest (other origin), but they can be loaded as a script.
+			var name = "__lrshimGeocode" + (++geocodeJsonpCount);
+			var script = document.createElement("script");
+			var timer = window.setTimeout(function () {
+				cleanup();
+				done([], errorStatus("no response from " + host + " via Lightroom's proxy within 15 s"));
+			}, 15000);
+			var cleanup = function () {
+				window.clearTimeout(timer);
+				window[name] = function () {};      // a late answer must not cause an error
+				if (script.parentNode) script.parentNode.removeChild(script);
+			};
+			window[name] = function (data) {
+				cleanup();
+				finishWithData(data);
+			};
+			script.onerror = function () {
+				cleanup();
+				done([], errorStatus("no response from " + host + " via Lightroom's proxy"));
+			};
+			script.src = proxied(job.url + "&json_callback=" + name);
+			(document.head || document.getElementsByTagName("head")[0]).appendChild(script);
+			return;
+		}
+
+		var xhr = new window.XMLHttpRequest();
 		xhr.open("GET", job.url, true);
 		xhr.timeout = 15000;
 		xhr.onload = function () {
@@ -1934,13 +2050,7 @@
 			} catch (e) {
 				return done([], errorStatus("unreadable response from " + host));
 			}
-			if (data && !(data instanceof Array)) data = data.error ? [] : [ data ];   // reverse returns one object
-			var results = [];
-			for (var i = 0; i < data.length; i++) {
-				var r = nominatimToGoogle(data[i]);
-				if (r) results.push(r);
-			}
-			done(results, results.length ? GeocoderStatus.OK : GeocoderStatus.ZERO_RESULTS);
+			finishWithData(data);
 		};
 		xhr.onerror = function () {
 			done([], errorStatus("no response from " + host + " (connection, certificate or blocked request)"));
@@ -1960,6 +2070,7 @@
 		var parts = [ "mapfix-shim " + SHIM_VERSION + ": " + reason ];
 		var chrome = /Chrome\/[\d.]+/.exec((window.navigator && window.navigator.userAgent) || "");
 		if (chrome) parts.push(chrome[0]);
+		if (PROXY) parts.push("via Lightroom's proxy");
 		for (var i = 0; i < shimMaps.length; i++) {
 			var summary = shimMaps[i].tileSummary_();
 			if (summary) parts.push("tiles: " + summary);
@@ -2230,7 +2341,7 @@
 			window.setTimeout(done, 0);
 			return;
 		}
-		var pending = 2, scriptOk = false, finished = false;
+		var pending = 2, scriptOk = false, finished = false, viaProxy = false;
 		var timer = window.setTimeout(function () {
 			if (finished) return;
 			finished = true;
@@ -2239,6 +2350,17 @@
 		function step() {
 			pending--;
 			if (pending > 0 || finished) return;
+			if (!(scriptOk && window.L && window.L.map) && PROXY && !viaProxy) {
+				// direct connection failed (old TLS): try again through Lightroom's proxy
+				viaProxy = true;
+				pending = 1;
+				loadStylesheet(proxied(config.leaflet.css), null, function () {});
+				loadScript(proxied(config.leaflet.js), null, function (ok) {
+					scriptOk = ok;
+					step();
+				});
+				return;
+			}
 			finished = true;
 			window.clearTimeout(timer);
 			if (scriptOk && window.L && window.L.map) done();
