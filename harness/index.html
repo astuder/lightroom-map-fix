@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lightroom Map module harness</title>
+<link rel="icon" href="data:,">
+<style>
+	:root { color-scheme: light dark; --bg: #f4f4f4; --fg: #1d1d1d; --panel: #ffffff; --line: #d0d0d0;
+		--muted: #6b6b6b; --err: #c62828; --ok: #2e7d32; --cb: #1565c0; --cmd: #6a1b9a; }
+	@media (prefers-color-scheme: dark) {
+		:root { --bg: #1e1e1e; --fg: #e6e6e6; --panel: #262626; --line: #3a3a3a; --muted: #9a9a9a;
+			--err: #ef5350; --ok: #66bb6a; --cb: #64b5f6; --cmd: #ce93d8; }
+	}
+	* { box-sizing: border-box; }
+	html, body { height: 100%; margin: 0; }
+	body { display: grid; grid-template-columns: 440px 1fr; grid-template-rows: 100%; background: var(--bg);
+		color: var(--fg); font: 13px/1.35 system-ui, sans-serif; }
+	#side { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--panel); }
+	#controls { overflow: auto; padding: 8px 10px; flex: 0 1 55%; border-bottom: 1px solid var(--line); }
+	#controls h1 { font-size: 14px; margin: 0 0 6px; }
+	details { border: 1px solid var(--line); border-radius: 4px; margin: 6px 0; padding: 4px 8px; }
+	summary { cursor: pointer; font-weight: 600; }
+	.row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0; }
+	button { font: inherit; padding: 2px 8px; cursor: pointer; }
+	input[type=text], input[type=number], select { font: inherit; padding: 1px 4px; }
+	input[type=number] { width: 70px; }
+	#status { font-size: 12px; color: var(--muted); margin: 4px 0; }
+	#status b { color: var(--fg); }
+	#banner { display: none; background: var(--err); color: #fff; padding: 4px 8px; border-radius: 4px; margin: 4px 0; }
+	#logbar { display: flex; gap: 8px; align-items: center; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 12px; }
+	#log { flex: 1 1 45%; overflow: auto; padding: 4px 10px; font: 11px/1.35 Consolas, Menlo, monospace; white-space: pre-wrap; min-height: 0; }
+	#log .cb { color: var(--cb); }
+	#log .cmd { color: var(--cmd); }
+	#log .err { color: var(--err); }
+	#log .ok { color: var(--ok); }
+	#log .info { color: var(--fg); }
+	#log .t { color: var(--muted); }
+	#log .rep { color: var(--err); }
+	textarea { width: 100%; font: 11px Consolas, Menlo, monospace; }
+	#mapArea { position: relative; min-width: 0; }
+	iframe { width: 100%; height: 100%; border: 0; display: block; }
+	#navFrame { position: absolute; left: 10px; top: 10px; width: 220px; height: 200px;
+		border: 2px solid var(--line); box-shadow: 0 2px 8px rgba(0,0,0,.4); background: #3f3f3f; }
+</style>
+</head>
+<body>
+<div id="side">
+	<div id="controls">
+		<h1>Lightroom 6 Map module harness</h1>
+		<div class="row">
+			API <select id="cfgApi">
+				<option value="shim">shim (/shim/mapfix-shim.js)</option>
+				<option value="google">Google Maps (needs key)</option>
+				<option value="none">none</option>
+			</select>
+			<input type="text" id="cfgKey" placeholder="Google API key" size="14">
+			<button id="cfgApply" title="Reload the harness with these settings">Apply</button>
+		</div>
+		<div id="status"></div>
+		<div id="banner"></div>
+		<div class="row">
+			<button data-cmd="smokeTest"><b>Run smoke test</b></button>
+			<button data-cmd="reloadMap">Reload map</button>
+			<button data-cmd="probe">Probe API</button>
+		</div>
+
+		<details open>
+			<summary>Map</summary>
+			<div class="row">
+				Type <select id="mapType">
+					<option value="google.maps.MapTypeId.HYBRID">Hybrid</option>
+					<option value="google.maps.MapTypeId.ROADMAP">Road</option>
+					<option value="google.maps.MapTypeId.SATELLITE">Satellite</option>
+					<option value="google.maps.MapTypeId.TERRAIN">Terrain</option>
+					<option value="&quot;lrLight&quot;">Light</option>
+					<option value="&quot;lrDark&quot;">Dark</option>
+				</select>
+				<button data-cmd="zoomIn">Zoom +</button>
+				<button data-cmd="zoomOut">Zoom −</button>
+			</div>
+			<div class="row">
+				<input type="number" id="gotoLat" step="any" value="47.6747">
+				<input type="number" id="gotoLng" step="any" value="-122.1613">
+				<button data-cmd="jumpTo">Jump</button>
+				<button data-cmd="panTo">Pan</button>
+				<button data-cmd="panBy">Pan by 150 px</button>
+				<button data-cmd="fitMarkers">Fit markers</button>
+			</div>
+			<div class="row">
+				<button data-cmd="dragZoomOn">Drag-zoom on</button>
+				<button data-cmd="dragZoomOff">Drag-zoom off</button>
+				<button data-cmd="wrapped">Toggle map wrapped</button>
+			</div>
+		</details>
+
+		<details open>
+			<summary>Photos (markers)</summary>
+			<div class="row">
+				<input type="number" id="addCount" value="200" min="1">
+				<button data-cmd="addMarkers">Add photos</button>
+				<button data-cmd="addGroup">Add group (same spot)</button>
+				<button data-cmd="addSearch">Search result marker</button>
+			</div>
+			<div class="row">
+				<button data-cmd="selectRandom">Select 3</button>
+				<button data-cmd="deselectAll">Deselect all</button>
+				<button data-cmd="moveRandom">Move 3</button>
+				<button data-cmd="deleteRandom">Delete 5</button>
+				<button data-cmd="toggleLock">Toggle lock</button>
+				<button data-cmd="bounce">Bounce one</button>
+			</div>
+			<div class="row">
+				<button data-cmd="clearAll">Delete all (batch)</button>
+				<button data-cmd="clearClusterer">Clear (clearMarkers)</button>
+				<button data-cmd="dropAtCenter">Drop photo at map center</button>
+			</div>
+		</details>
+
+		<details>
+			<summary>Overlays</summary>
+			<div class="row">
+				<button data-cmd="presetEdit">Preset (editable)</button>
+				<button data-cmd="presetReadOnly">Preset (read-only)</button>
+				<button data-cmd="presetPrivate">Preset (private)</button>
+				<button data-cmd="presetHide">Hide preset</button>
+			</div>
+			<div class="row">
+				<button data-cmd="trackAdd">Add tracklog</button>
+				<button data-cmd="trackPoint">Add 1-point track</button>
+				<button data-cmd="trackClear">Clear tracks</button>
+			</div>
+			<div class="row">
+				<button data-cmd="dropTargetShow">Track drop target</button>
+				<button data-cmd="dropTargetHide">Hide drop target</button>
+				<button data-cmd="arrowShow">Arrow</button>
+				<button data-cmd="arrowHide">Hide arrow</button>
+			</div>
+		</details>
+
+		<details>
+			<summary>Queries</summary>
+			<div class="row">
+				<button data-cmd="qCenter">Center</button>
+				<button data-cmd="qBounds">Bounds</button>
+				<button data-cmd="qZoom">Zoom</button>
+				<button data-cmd="qMaxZoom">Max zoom</button>
+				<button data-cmd="qClusters">Clusters</button>
+				<button data-cmd="qProjection">Projection check</button>
+			</div>
+		</details>
+
+		<details>
+			<summary>Geocoding</summary>
+			<div class="row">
+				<input type="text" id="geoText" value="Kirkland, WA" size="18">
+				<button data-cmd="geocode">Search</button>
+				<button data-cmd="reverseGeocode">Address of map center</button>
+			</div>
+		</details>
+
+		<details>
+			<summary>Run JavaScript in the map page</summary>
+			<textarea id="jsInput" rows="4" placeholder="Runs like Lightroom's pcallScript. Use RESULT(a, b, …) to send values back."></textarea>
+			<div class="row"><button data-cmd="runJs">Run</button></div>
+		</details>
+	</div>
+	<div id="logbar">
+		<b>Log</b>
+		<label><input type="checkbox" id="logNoisy"> mouse-move / bounds / center events</label>
+		<button id="logClear">Clear</button>
+	</div>
+	<div id="log"></div>
+</div>
+<div id="mapArea">
+	<iframe id="mapFrame" title="Map view"></iframe>
+	<!-- Lightroom's navigator map (left panel), 220 x 200 like LocationNavigatorView -->
+	<iframe id="navFrame" title="Navigator map"></iframe>
+</div>
+<script src="harness.js"></script>
+</body>
+</html>

@@ -10,7 +10,4 @@ locationModule = {
 	-- api_version = "v1.0.0",
 	-- ... or your own copy (the URL must not contain "?" or "&").
 	-- api_version = "https://example.org/lightroom/mapfix-shim.js",
-
-	-- Optional: enable debug panel of the location module
-	-- debugPanel = true,
 }

@@ -7,7 +7,7 @@
  * provides the subset of google.maps that Lightroom's map page, MarkerClusterer and
  * KeyDragZoom use, implemented with Leaflet and OpenStreetMap / Esri tiles. No API key needed.
  *
- * The API surface implemented here is documented in shim-api-inventory.md.
+ * The API surface implemented here is documented in shim/api-inventory.md.
  *
  * RULES FOR THIS FILE
  *  - ES5 only: it must run in Chromium 51. No let/const, arrow functions, classes,

@@ -1,0 +1,44 @@
+# Lightroom 6.14 Map module: replace Google Maps with the mapfix shim (Leaflet, OpenStreetMap,
+# Esri). No Google API key needed. See README section "mapfix shim".
+#
+# Windows version of mapfix-shim.patch, patching all three files in one run:
+#   1. Save the resources LOCATIONMAPVIEW.LUA, REVERSEGEOCODESERVICEFALLBACK.LUA and
+#      LOCATIONVIEWCONTROLLER.LUA from Location.lrmodule into one folder (Resource Hacker:
+#      Save bin resource), using exactly these file names.
+#   2. In that folder run:  python patchluastr.py -p <path to>\mapfix-shim-win.patch
+#   3. Replace the three resources with the .bin files written next to them.
+# File names are relative to the folder you run the command in.
+#
+# Expected output, one line per rule: in [map view] the first rule must update 1 string; the
+# two premiere rules typically update 1 and 2 strings, or report "not found, nothing to patch" on
+# modules without Google's premiere URL. The other two sections must each update 1 string.
+#
+# To self-host the shim, replace the jsDelivr URL in all replacement lines (> ...).
+
+[map view]
+in = LOCATIONMAPVIEW.LUA
+out = LOCATIONMAPVIEW.bin
+# Load the shim instead of Google's API (URL used with enablePremiereLicense = false)
+< http://maps.google.com/maps/api/js?sensor=false
+> https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@1/shim/mapfix-shim.js?sensor=false
+# The same for the URL used with a premiere license (Lightroom's default without config.lua)
+< https://maps-api-ssl.google.com/maps/api/js?
+> https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@1/shim/mapfix-shim.js?
+# Premiere URL: rename the hard-coded Google API version, so that api_version from config.lua
+# is the only "v=" the shim sees
+< &sensor=false&v=
+> &sensor=false&gv=
+
+[reverse geocoding page]
+in = REVERSEGEOCODESERVICEFALLBACK.LUA
+out = REVERSEGEOCODESERVICEFALLBACK.bin
+# Hidden page that looks up addresses of photos: load the shim (it only needs the geocoder)
+< http://maps.google.com/maps/api/js?sensor=false
+> https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@1/shim/mapfix-shim.js?sensor=false
+
+[online check]
+in = LOCATIONVIEWCONTROLLER.LUA
+out = LOCATIONVIEWCONTROLLER.bin
+# Lightroom shows "Map is offline" if this URL can't be loaded
+< https://maps.google.com/maps/api/js?sensor=false
+> https://cdn.jsdelivr.net/gh/astuder/lightroom-map-fix@1/shim/mapfix-shim.js
