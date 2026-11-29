@@ -6,6 +6,11 @@ locationModule = {
 	-- Nominatim service, instead of Adobe's Google geocoding service, which no longer works.
 	enablePremiereLicense = false,
 
+	-- Needed with enablePremiereLicense = false: without it, Lightroom shows addresses on the map
+	-- but never fills in City, State/Province and Country of photos (Lightroom 6.14 checks this
+	-- switch for an explicit "true" on that path).
+	enableReverseGeocodeService = true,
+
 	-- Optional: use a specific release of the shim instead of the latest 1.x ...
 	-- api_version = "v1.0.0",
 	-- ... or your own copy (the URL must not contain "?" or "&").

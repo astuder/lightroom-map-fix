@@ -154,7 +154,7 @@ locationModule = { enablePremiereLicense = false, debugPanel = true }
 | `api_version = "..."` | Value for the `v=` parameter of the Google API URL. The `LocationModule_api_version` preference (debug panel: *Override version*) does the same. mapfix-shim uses it to select a release or a self-hosted copy. |
 | `debugPanel = true` | Shows a *Debug* panel in the left panel group of the Map module: API version, map state, and a field to run Javascript in the map page. |
 | `reportJSErrors = true` | Should show Javascript errors in a dialog (didn't work in our tests). |
-| `enableReverseGeocodeService = false` | Turns off address lookup. |
+| `enableReverseGeocodeService` | With a premiere license, anything but `false` enables address lookup for photos. Without a premiere license (`ReverseGeocodeServiceFallback`), it must be explicitly `true`, or Lightroom never registers for lookups and only the map overlay shows addresses. |
 | `logGeocodeRequests`, `debugReverseGeocodeResponse` | Logging of geocoding. |
 | `enableStreetView`, `enableAerialView` | Street View and 45° imagery (Google only). |
 | `hideBranding`, `pointySinglePin`, `enableTracklogs`, `enableTimeshifting`, `enableSearchAsYouType`, `metadataPanelMode`, `enablePlopupTraversal`, `enableAddressSuggestionColumn` | Variants of the user interface (not tested). |
@@ -183,7 +183,7 @@ loggers["LocationViewController"] = { logLevel = 'trace', action = 'logfile' }
 3. Restart Lightroom and you will see the log files `LocationMapView.log` and `LocationViewController.log` in your user's `Documents` folder (Windows, might be somewhere else on Mac)
 4. To disable logging, delete these lines (or the file `config.lua`) and restart Lightroom.
 
-Each logger writes to a file with its name. Other loggers of the Map module include `LocationView`. Log level `trace` can be replaced with `debug` for less output.
+Each logger writes to a file with its name. Other loggers of the Map module include `LocationView`, and `AgReverseGeocodeService` for the background address lookup of photos (`register for lookups`, `queue lookup`, `storeResult`). The `performing reverse geocoding` lines in `LocationViewController.log` are only the address shown over the map. Log level `trace` can be replaced with `debug` for less output.
 
 If `config.lua` already contains other settings, for example `locationModule` for mapfix-shim, add the `loggers` lines to the same file.
 

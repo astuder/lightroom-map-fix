@@ -246,7 +246,7 @@ Only a major new version (2.0) would require patching again. That would be annou
 - Check that you can open the server shown in the message in a web browser on the same computer.
 
 **Addresses of photos are not filled in**
-- Check step 6 (`config.lua`) and the catalog setting in step 7.
+- Check step 6 (`config.lua`) and the catalog setting in step 7. In *Help > System Info*, the section *Config.lua flags* must list both `locationModule.enablePremiereLicense = false` and `locationModule.enableReverseGeocodeService = true`. If you installed the fix before November 2026, add the second line to your `config.lua`.
 - Looking up addresses takes about one second per photo. With many photos, give it time.
 
 **Something else doesn't work**
@@ -261,19 +261,20 @@ Only a major new version (2.0) would require patching again. That would be annou
 - On Mac, Lightroom's built-in browser is too old for today's secure connections. The fix therefore loads the maps through Lightroom's own internet connection. This works the same way, but the map can load a bit more slowly than on Windows.
 - Street View and 45° aerial views are not available.
 - The Light and Dark map styles look different than with Google Maps.
+- When Lightroom fills in the addresses of photos, the field **ISO Country Code** stays empty. City, State/Province, Country and Sublocation are filled in. This is a limitation of the part of Lightroom that the fix has to use for address lookup. You can fill in the ISO country code yourself in the Metadata panel.
 
 ## For advanced users
 
 **Choosing a version of the map fix.** Add `api_version` to the `locationModule` part of `config.lua`, for example to stay on a specific version:
 
 ```lua
-locationModule = { enablePremiereLicense = false, api_version = "v1.0.4" }
+locationModule = { enablePremiereLicense = false, enableReverseGeocodeService = true, api_version = "v1.0.4" }
 ```
 
 **Hosting the map fix yourself.** You can load the map fix (the file `shim/mapfix-shim.js`) from your own web server instead of jsDelivr, by setting `api_version` to a URL:
 
 ```lua
-locationModule = { enablePremiereLicense = false, api_version = "https://example.org/lightroom/mapfix-shim.js" }
+locationModule = { enablePremiereLicense = false, enableReverseGeocodeService = true, api_version = "https://example.org/lightroom/mapfix-shim.js" }
 ```
 
 - **The page that looks up addresses of photos ignores this setting.** It always loads the newest 1.x version of the map fix from jsDelivr. To host everything yourself, edit the patch file before patching, and replace the jsDelivr URL in all lines that start with `>`.
